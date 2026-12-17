@@ -82,13 +82,13 @@
                 <td style="width: 70%; margin: 0px; padding: 0px;">
                   <strong>Email:</strong> {{$user->email}}
                 </td>
-                <td style="width: 30%; margin: 0px; padding: 0px;">
+                <!-- <td style="width: 30%; margin: 0px; padding: 0px;">
                   <strong>RFC:</strong> {{$user->cfdi_empresa->Rfc ?? ''}}
-                </td>
+                </td> -->
               </tr>
             </table>
 
-            <table width="100%">
+            <!-- <table width="100%">
               <tr>
                 <td style="width: 70%; margin: 0px; padding: 0px;">
                   <strong>Razón social:</strong> {{$user->cfdi_empresa->RazonSocial ?? ''}}
@@ -97,7 +97,7 @@
                   <strong>Código postal:</strong> {{$user->cfdi_empresa->CP ?? ''}}
                 </td>
               </tr>
-            </table>
+            </table> -->
 
             <br>
 
@@ -110,12 +110,12 @@
             <table class="table table-sm" style="width: 100%;">
               <thead>
                 <tr style="background-color: rgba({{$r}}, {{$g}}, {{$b}}, 0.2);">
+                    <th scope="col">Emisor</th>
                     <th scope="col">Folio</th>
                     <th scope="col">Serie</th>
                     <th scope="col">Fecha</th>
                     <th scope="col">Hora</th>
-                    <th scope="col">Rfc receptor</th>
-                    <th scope="col">Nombre receptor</th>
+                    <th scope="col">Receptor</th>
                     <th scope="col">Total</th>
                     <!-- <th scope="col">Status</th> -->
                     <th scope="col">Estado</th>
@@ -124,6 +124,10 @@
               <tbody style="font-size: 12px;height: 25px;">
                 @foreach ($coleccion as $item)
                     <tr>
+                      <td style="white-space: normal; word-break: break-word;">
+                        <p>{{$item->emisor->Rfc}}</p>
+                        <p style="font-size: 10px;">{{$item->emisor->RazonSocial}}</p>
+                      </td>
                       <td>
                         {{$item->Folio}}
                       </td>
@@ -136,11 +140,9 @@
                       <td>
                         {{ \Carbon\Carbon::parse($item->Fecha)->format('H:i:s') }}
                       </td>
-                      <td>
-                        {{$item->receptor->Rfc}}
-                      </td>
                       <td style="white-space: normal; word-break: break-word;">
-                        {{$item->receptor->Nombre}}
+                        <p>{{$item->receptor->Rfc}}</p>
+                        <p style="font-size: 10px;">{{$item->receptor->Nombre}}</p>
                       </td>
                       <td>
                         {{ number_format($item->Total, 2, '.', ',') }}

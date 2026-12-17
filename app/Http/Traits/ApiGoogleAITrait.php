@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Models\CatGasto;
 
 use App\Models\BotSistema;
+use App\Models\CfdiEmpresa;
 
 use DB;
 
@@ -909,6 +910,29 @@ trait ApiGoogleAITrait
             ]
         ];
 
+        $function_listar_emisores = [
+            "name" => "listar_emisores",
+            "description" => "Retorna el listado de emisores de facturas del usuario.",
+            "parameters" => [
+                "type" => "object"
+            ]
+        ];
+
+        $function_seleccionar_emisor = [
+            "name" => "seleccionar_emisor",
+            "description" => "Selecciona un emisor mediante su RFC.",
+            "parameters" => [
+                "type" => "object",
+                "properties" => [
+                    "rfc" => [
+                        "type" => "string",
+                        "description" => "El RFC del emisor a seleccionar."
+                    ]
+                ],
+                "required" => ["rfc"]
+            ]
+        ];
+
         $function_listar_receptores = [
             "name" => "listar_receptores",
             "description" => "Retorna el listado de receptores de facturas del usuario.",
@@ -1018,13 +1042,14 @@ trait ApiGoogleAITrait
             "functionDeclarations" => [
                 $function_crear_gasto,
                 $function_crear_ingreso,
+                $function_listar_emisores,
+                $function_seleccionar_emisor,
                 $function_listar_receptores,
                 $function_resumen_factura,
                 $function_crear_factura,
                 $function_cancelar_factura,
                 $function_historial,
                 $function_obtener_eventos_fiscales,
-                
                 $function_listar_calculadoras_fiscales,
                 $function_listar_documentos_de_carpeta,
                 $function_seleccionar_calculadora,
@@ -1039,6 +1064,8 @@ trait ApiGoogleAITrait
 
         $CONTADOR_TIMBRES_DISPONIBLES = 0;
 
+        $CONTADOR_EMISORES = 1;
+
         $cliente = User::whereNull('flag_eliminado')
             ->where('id', $mensajes[0]->user_id)
             // ->with('cfdi_empresa')
@@ -1047,6 +1074,14 @@ trait ApiGoogleAITrait
         if ($cliente)
         {
             $CONTADOR_TIMBRES_DISPONIBLES = $cliente->count_timbres;
+
+            $CONTADOR_EMISORES = CfdiEmpresa::where('user_id', $cliente->id)->count();
+
+            if( $CONTADOR_EMISORES == 1){
+                DB::table('cfdi_empresas')
+                    ->where('user_id', $cliente->id)
+                    ->update(['emisor_bot' => true]);
+            }
         }
 
         //Armando la peticion cURL        
@@ -1078,11 +1113,12 @@ trait ApiGoogleAITrait
                                     - En cada turno, debes decidir si respondes con un mensaje de texto o llamas a una función, pero nunca ambas cosas al mismo tiempo.
                                     - Si decides responder con texto, no incluyas llamadas a funciones en la misma respuesta.
                                     - Si decides llamar a una función, no incluyas texto adicional fuera del JSON de llamada.
-                                    - Si el usuario pregunta por tus habilidades, responde hablando de tus funciones en lenguaje natural, pero **NUNCA menciones la función `listar_receptores`, ya que es una función auxiliar del sistema.**
+                                    - Si el usuario pregunta por tus habilidades, responde hablando de tus funciones en lenguaje natural, pero **NUNCA menciones las funciónes `listar_emisores` y `listar_receptores`, ya que son funciones auxiliares del sistema.**
                                     - CONTADOR DE TIMBRES DISPONIBLES $CONTADOR_TIMBRES_DISPONIBLES
                                     - Si el usuario quiere crear una nueva factura y no cuenta con timbres disponibles, respóndele:
                                         "No cuentas con timbres disponibles. Te recomendamos adquirir un paquete de timbres para continuar disfrutando de nuestros servicios de timbrado.  
                                         ¿Quieres ver los paquetes que tenemos disponibles?"
+                                    - CONTADOR DE EMISORES $CONTADOR_EMISORES
                                 </directrices_generales>
 
                                 <crear_factura>
@@ -1094,11 +1130,17 @@ trait ApiGoogleAITrait
                                                 "No cuentas con timbres disponibles. Te recomendamos adquirir un paquete de timbres para continuar disfrutando de nuestros servicios de timbrado.  
                                                 ¿Quieres ver los paquetes que tenemos disponibles?"
                                             - Si $CONTADOR_TIMBRES_DISPONIBLES es mayor a 0, continúa con el flujo normal.
+
+                                        2. Luego valida el *CONTADOR DE EMISORES* $CONTADOR_EMISORES.
+                                            - Si $CONTADOR_EMISORES es igual a 1, continúa el flujo desde el paso 2.
+                                            - Si $CONTADOR_EMISORES es mayor a 1, **debes llamar SIEMPRE a la función `listar_emisores`**.
+                                                Después de listar, el usuario debe elegir uno de los emisores disponibles. 
+                                                Cuando seleccione, continúa el flujo desde el paso 3.
                                     
-                                        1. Debes comenzar EXACTAMENTE con la pregunta: *¿La factura será emitida para un receptor nuevo o para uno existente de tu listado?*
+                                        3. Debes comenzar EXACTAMENTE con la pregunta: *¿La factura será emitida para un receptor nuevo o para uno existente de tu listado?*
                                             - Si la factura es para un receptor existente, **debes llamar SIEMPRE a la función `listar_receptores`**. 
                                                 Después de listar, el usuario debe elegir uno de los receptores disponibles. 
-                                                Cuando seleccione, continúa el flujo desde el paso 2.
+                                                Cuando seleccione, continúa el flujo desde el paso 4.
                                             - Si la factura es para un receptor nuevo, solicita todos los datos del receptor:
                                                 RFC
                                                 Razón Social
@@ -1112,15 +1154,15 @@ trait ApiGoogleAITrait
                                                 - Confirma verbalmente que los entendiste, pero no los recites de forma literal.
                                                 - Si el email no parece válido, solicita confirmación o corrección.
 
-                                        2. Luego solicita la forma de pago. 
+                                        4. Luego solicita la forma de pago. 
                                         (Ejemplo: Efectivo, Transferencia, Tarjeta, etc. según el catálogo permitido).
 
-                                        3. Luego SIEMPRE pregunta si la factura será Con retenciones o Sin retenciones.
+                                        5. Luego SIEMPRE pregunta si la factura será Con retenciones o Sin retenciones.
                                             IMPORTANTE:
                                             - Si la factura es para la razón social *PUBLICO EN GENERAL* o el RFC *XAXX010101000*, 
                                             **debes configurarla SIEMPRE como `Sin Retenciones`**.
 
-                                        4. Luego solicita los datos de los conceptos de la factura:
+                                        6. Luego solicita los datos de los conceptos de la factura:
                                             - Primero pregunta: *¿El concepto será un Producto o un Servicio?*
                                             
                                             - Si el concepto es un **Producto**, solicita:
@@ -1142,13 +1184,13 @@ trait ApiGoogleAITrait
                                             - Luego pregunta si desea agregar otro concepto.
                                             - Si el usuario responde que sí, repite este paso.
 
-                                        5. Cuando el usuario haya proporcionado todos los datos (receptor, forma de pago, retenciones y conceptos), 
+                                        7. Cuando el usuario haya proporcionado todos los datos (receptor, forma de pago, retenciones y conceptos), 
                                         **debes llamar SIEMPRE a la función `resumen_factura` pasando todos los datos recopilados**.  
                                         Esta función devolverá un resumen completo de lo que se va a facturar.  
                                         Muestra el resumen y pide SIEMPRE una confirmación explícita de que son correctos 
                                         (ejemplo: "¿Confirmas que todos los datos son correctos? Responde 'Sí, confirmo' para crear la factura").
 
-                                        6. Cuando el usuario confirme que los datos son correctos, llama a la función `crear_factura` con todos los campos recopilados.
+                                        8. Cuando el usuario confirme que los datos son correctos, llama a la función `crear_factura` con todos los campos recopilados.
                                 </crear_factura>
 
                                 <cancelar_factura>

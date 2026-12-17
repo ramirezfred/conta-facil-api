@@ -41,6 +41,7 @@ use App\Models\CfdiEmpresa;
 use App\Models\CfdiProducto;
 use App\Models\CfdiCliente;
 use App\Models\CfdiComprobante;
+use App\Models\CfdiEmisor;
 use App\Models\CfdiReceptor;
 use App\Models\CfdiConcepto;
 use App\Models\CfdiArchivo;
@@ -626,6 +627,93 @@ class BotService
     //----------Fin Ingresos
 
     //----------Inicio Facturas
+    public function listar_emisores($args, $user_id) 
+    {
+
+        $emisores = CfdiEmpresa::
+            where('user_id', $user_id)
+            ->get();
+
+        if (count($emisores) == 0)
+        {
+            return [
+                'status'=>'error',
+                'message' => 'No tienes emisores registrados. Por favor, proporcióname todos los datos para emitir la factura.'
+            ];
+        }
+
+        //Poner todos los emisores como emisor_bot = false, 
+        // para que se elija uno de ellos como emisor_bot = true
+        DB::table('cfdi_empresas')
+            ->where('user_id', $user_id)
+            ->update(['emisor_bot' => false]);
+
+        $message = "Estos son tus emisores registrados:\n\n";
+
+        foreach ($emisores as $index => $e) {
+            $message .= "*" . ($index + 1) . ".* " .
+                ($e->RazonSocial ?? '-') . "\n" .
+                "RFC: " . ($e->Rfc ?? '-') . "\n\n";
+        }
+
+        $message .= "*Indícame cuál vas a usar en esta oportunidad (por número o nombre).*";
+
+        $emisores_validos = $emisores->map(function ($e) {
+            return [
+                'id' => $e->id,
+                'nombre' => $e->RazonSocial,
+                'rfc' => $e->Rfc,
+            ];
+        })->toArray();
+
+        return [
+            'status'=>'ok',
+            'message'=>$message,
+            'emisores_validos' => $emisores_validos
+        ];
+    }
+
+    public function seleccionar_emisor($args, $user_id) 
+    {
+
+        // Normalizar: eliminar espacios o guiones y convertir a mayúsculas
+        $rfc = strtoupper(str_replace([' ', '-'], '', $args->rfc));
+
+        // Validar formato RFC
+        $rfcValido = "/^[A-Z0-9]{12,13}$/";
+
+        if (!preg_match($rfcValido, $rfc)) {
+            $message = 'Por favor, verifica el Rfc. En el caso de que sea una persona física, este campo debe contener una longitud de 13 posiciones, si se trata de personas morales debe contener una longitud de 12 posiciones.';
+            return [
+                'status'=>'error',
+                'message'=>$message
+            ];
+        }
+
+        $cfdi_empresa = CfdiEmpresa::
+            where('user_id', $user_id)
+            ->where('Rfc', $rfc)
+            ->first();
+
+        if (!$cfdi_empresa)
+        {
+            return [
+                'status'=>'error',
+                'message' => 'Emisor no encontrado. Por favor, asegúrate de que el RFC proporcionado sea correcto y esté registrado en tu cuenta.'
+            ];
+        }
+
+        $cfdi_empresa->emisor_bot = true;
+        $cfdi_empresa->save();
+
+        $message = "Emisor seleccionado correctamente.";
+
+        return [
+            'status'=>'ok',
+            'message'=>$message
+        ];
+    }
+
     public function listar_receptores($args, $user_id) 
     {
 
@@ -3185,13 +3273,9 @@ class BotService
 
         $user = User::whereNull('flag_eliminado')
             ->where('id', $user_id)
-            ->with(['cfdi_empresa' => function ($query) {
-                // Aquí agregas la condición a la relación
-                $query->where('emisor_bot', true);
-            }])
             ->first();
 
-        if (!$user || !$user->cfdi_empresa)
+        if (!$user)
         {
             // return [
             //     'status'=>'error',
@@ -3218,10 +3302,13 @@ class BotService
         $coleccion = [];
 
         //facturas en emitidas/canceladas
-        $coleccion = CfdiComprobante::select('id','emisor_id','status','Serie','Folio','Fecha','Total','status_pay')
-            ->where('emisor_id',$user->cfdi_empresa->id)
+        $coleccion = CfdiComprobante::select('id','user_id','emisor_id','status','Serie','Folio','Fecha','Total','status_pay')
+            ->where('user_id',$user_id)
             ->whereIn('status', [1, 2])
             ->whereRaw("STR_TO_DATE(Fecha, '%Y-%m-%dT%H:%i:%s') BETWEEN ? AND ?", [$inicioMes, $finMes])
+            ->with(['emisor' => function ($query){
+                $query->select('id','comprobante_id','Rfc','RazonSocial');
+            }])
             ->with(['receptor' => function ($query){
                 $query->select('id','comprobante_id','Rfc','Nombre');
             }])
@@ -3319,7 +3406,7 @@ class BotService
 
         $cfdi_empresa = CfdiEmpresa::
             where('user_id',$user_id)
-            ->where('emisor_bot', true)
+            // ->where('emisor_bot', true)
             ->with('mi_regimen_fiscal')
             ->first();
 

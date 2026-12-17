@@ -547,7 +547,7 @@ class WebhooksWhatsappController extends Controller
                         'configurar_facturacion_ingresos',
 
                         'crear_gasto', 'crear_ingreso', 
-                        'crear_factura', 'cancelar_factura', 'listar_receptores', 'resumen_factura',
+                        'crear_factura', 'cancelar_factura', 'listar_emisores', 'seleccionar_emisor', 'listar_receptores', 'resumen_factura',
                         'historial', 
                         'obtener_eventos_fiscales', 
                         'listar_calculadoras_fiscales', 'listar_documentos_de_carpeta', 'seleccionar_calculadora',
